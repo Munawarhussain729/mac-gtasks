@@ -26,4 +26,14 @@ enum TaskDateFormatting {
     static func isToday(_ date: Date, now: Date = Date()) -> Bool {
         Calendar.current.isDate(date, inSameDayAs: now)
     }
+
+    /// Task due values are date-only and parsed as midnight UTC, so compare the
+    /// due date's UTC calendar day with today's local calendar day.
+    static func isDueOnOrBefore(_ date: Date, today: Date = Date()) -> Bool {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        let dueDay = utc.dateComponents([.year, .month, .day], from: date)
+        let todayDay = Calendar.current.dateComponents([.year, .month, .day], from: today)
+        return (dueDay.year!, dueDay.month!, dueDay.day!) <= (todayDay.year!, todayDay.month!, todayDay.day!)
+    }
 }

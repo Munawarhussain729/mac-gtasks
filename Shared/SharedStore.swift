@@ -263,6 +263,12 @@ enum SharedStore {
             .map(\.task)
     }
 
+    static func fadingCompletions(visibleAt date: Date) -> [TaskItem] {
+        allFadingCompletions()
+            .filter { date.timeIntervalSince($0.completedAt) < fadeDuration }
+            .map(\.task)
+    }
+
     static func hasFadingCompletions(at date: Date) -> Bool {
         allFadingCompletions().contains { date.timeIntervalSince($0.completedAt) < fadeDuration }
     }

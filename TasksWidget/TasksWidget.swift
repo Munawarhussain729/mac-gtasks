@@ -15,6 +15,7 @@ struct TasksEntry: TimelineEntry {
 
     var listColor: Color {
         guard let list else { return ListColor.remindersOrange }
+        if list.id == TaskListEntity.todayId { return ListColor.todayBlue }
         return ListColor.color(for: list.id)
     }
 }
@@ -54,6 +55,36 @@ struct TasksProvider: AppIntentTimelineProvider {
         return entry(from: snapshot, intent: configuration, date: date, placeholder: false)
     }
 
+    private func widgetList(id: String, in snapshot: TasksSnapshot, at date: Date) -> TaskList? {
+        if id == TaskListEntity.todayId { return todayList(in: snapshot, at: date) }
+        return snapshot.list(id: id)
+    }
+
+    /// Open tasks due today or earlier, across every list, including dated subtasks.
+    private func todayList(in snapshot: TasksSnapshot, at date: Date) -> TaskList {
+        var tasks = snapshot.lists
+            .flatMap(\.tasks)
+            .filter { task in
+                guard let due = task.due else { return false }
+                return TaskDateFormatting.isDueOnOrBefore(due, today: date)
+            }
+        tasks.sort(by: dueThenPosition)
+        return TaskList(
+            id: TaskListEntity.todayId,
+            title: "Today",
+            updated: nil,
+            tasks: tasks,
+            openTaskCount: tasks.filter { !$0.isCompleted }.count
+        )
+    }
+
+    private func dueThenPosition(_ lhs: TaskItem, _ rhs: TaskItem) -> Bool {
+        if let lhsDue = lhs.due, let rhsDue = rhs.due, lhsDue != rhsDue {
+            return lhsDue < rhsDue
+        }
+        return lhs.position < rhs.position
+    }
+
     private func entry(from snapshot: TasksSnapshot, intent: ListConfigurationIntent, date: Date, placeholder: Bool) -> TasksEntry {
         let signedIn = (!snapshot.isDemo && !snapshot.lists.isEmpty)
             || snapshot.accountEmail != nil
@@ -62,28 +93,41 @@ struct TasksProvider: AppIntentTimelineProvider {
         var list: TaskList?
         if SharedStore.isShowingPicker(for: intent.list?.id) {
             list = nil
-        } else if let id = SharedStore.focusedListId(for: intent.list?.id), let match = snapshot.list(id: id) {
+        } else if let id = SharedStore.focusedListId(for: intent.list?.id), let match = widgetList(id: id, in: snapshot, at: date) {
             list = match
-        } else if let id = intent.list?.id, let match = snapshot.list(id: id) {
+        } else if let id = intent.list?.id, let match = widgetList(id: id, in: snapshot, at: date) {
             list = match
         }
 
         if var visible = list {
+            let isToday = visible.id == TaskListEntity.todayId
             let showingCompleted = SharedStore.isShowingCompleted(for: intent.list?.id)
             if showingCompleted {
-                visible.tasks = visible.completedTasks.sorted {
+                let completed = isToday ? visible.tasks.filter { $0.isCompleted } : visible.completedTasks
+                visible.tasks = completed.sorted {
                     ($0.completed ?? .distantPast) > ($1.completed ?? .distantPast)
                 }
             } else {
-                var merged = visible.incompleteTasks
-                let fading = SharedStore.fadingCompletions(visibleAt: date, listId: visible.id)
+                var merged = isToday ? visible.tasks.filter { !$0.isCompleted } : visible.incompleteTasks
+                let fading = isToday
+                    ? SharedStore.fadingCompletions(visibleAt: date).filter { task in
+                        guard let due = task.due else { return false }
+                        return TaskDateFormatting.isDueOnOrBefore(due, today: date)
+                    }
+                    : SharedStore.fadingCompletions(visibleAt: date, listId: visible.id)
                 for item in fading where !merged.contains(where: { $0.id == item.id }) {
                     merged.append(item)
                 }
-                merged.sort { $0.position < $1.position }
+                if isToday {
+                    merged.sort { dueThenPosition($0, $1) }
+                } else {
+                    merged.sort { $0.position < $1.position }
+                }
                 visible.tasks = merged
             }
-            visible.openTaskCount = visible.incompleteTasks.count
+            visible.openTaskCount = isToday
+                ? visible.tasks.filter { !$0.isCompleted }.count
+                : visible.incompleteTasks.count
             list = visible
         }
 
@@ -94,7 +138,7 @@ struct TasksProvider: AppIntentTimelineProvider {
         }
 
         let focusedId = list?.id
-        let boards = snapshot.lists.map { board -> TaskList in
+        var boards = snapshot.lists.map { board -> TaskList in
             var copy = board
             copy.openTaskCount = board.incompleteTasks.count
             if board.id == focusedId {
@@ -103,6 +147,13 @@ struct TasksProvider: AppIntentTimelineProvider {
                 copy.tasks = []
             }
             return copy
+        }
+        if !snapshot.lists.isEmpty {
+            let dueCount = todayList(in: snapshot, at: date).openTaskCount ?? 0
+            boards.insert(
+                TaskList(id: TaskListEntity.todayId, title: "Today", updated: nil, tasks: [], openTaskCount: dueCount),
+                at: 0
+            )
         }
 
         return TasksEntry(
@@ -229,7 +280,7 @@ struct WidgetBoardPicker: View {
                 }
                 Button(intent: SelectListIntent(listId: board.id, configuredListId: configuredListId)) {
                     HStack(spacing: 8) {
-                        ListGlyph(color: ListColor.color(for: board.id), size: metrics.glyphSize)
+                        ListGlyph(color: board.id == TaskListEntity.todayId ? ListColor.todayBlue : ListColor.color(for: board.id), size: metrics.glyphSize)
                         Text(board.title)
                             .font(.system(size: metrics.rowFont))
                             .foregroundStyle(.primary)
@@ -452,14 +503,16 @@ struct RemindersListWidgetLayout: View {
                 .invalidatableContent()
             }
 
-            Link(destination: AppGroup.newTaskURL(listId: list.id)) {
-                Image(systemName: "plus")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(color)
-                    .frame(width: 22, height: 22)
-                    .contentShape(Rectangle())
+            if list.id != TaskListEntity.todayId {
+                Link(destination: AppGroup.newTaskURL(listId: list.id)) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(color)
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .widgetAccentable()
             }
-            .widgetAccentable()
         }
     }
 

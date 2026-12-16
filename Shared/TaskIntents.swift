@@ -6,6 +6,10 @@ struct TaskListEntity: AppEntity, Identifiable, Hashable {
     static var typeDisplayRepresentation: TypeDisplayRepresentation = "List"
     static var defaultQuery = TaskListQuery()
 
+    /// Synthetic view of open tasks due today or earlier, across all lists.
+    static let todayId = "__today__"
+    static let today = TaskListEntity(id: todayId, title: "Today")
+
     var id: String
     var title: String
 
@@ -26,17 +30,21 @@ struct TaskListEntity: AppEntity, Identifiable, Hashable {
 
 struct TaskListQuery: EntityQuery {
     func entities(for identifiers: [TaskListEntity.ID]) async throws -> [TaskListEntity] {
-        SharedStore.loadForWidget().lists
+        var entities = SharedStore.loadForWidget().lists
             .filter { identifiers.contains($0.id) }
             .map(TaskListEntity.init)
+        if identifiers.contains(TaskListEntity.todayId) {
+            entities.insert(.today, at: 0)
+        }
+        return entities
     }
 
     func suggestedEntities() async throws -> [TaskListEntity] {
         let lists = SharedStore.loadForWidget().lists
         if lists.isEmpty {
-            return SampleData.snapshot().lists.map(TaskListEntity.init)
+            return [.today] + SampleData.snapshot().lists.map(TaskListEntity.init)
         }
-        return lists.map(TaskListEntity.init)
+        return [.today] + lists.map(TaskListEntity.init)
     }
 
     func defaultResult() async -> TaskListEntity? {
