@@ -23,4 +23,7 @@ enum ListColor {
 
     /// Default Reminders orange, used for the primary "My Tasks" list when possible.
     static let remindersOrange = palette[0]
+
+    /// Reminders' "Today" smart list is blue.
+    static let todayBlue = palette[1]
 }
