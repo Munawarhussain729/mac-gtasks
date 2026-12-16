@@ -35,6 +35,16 @@ If macOS blocks the app, Control-click it and choose **Open**. A notarized Devel
 
 ## Build from source
 
+### Setup script
+
+1. In [Google Cloud Console](https://console.cloud.google.com/), enable the Google Tasks API, create a **Desktop app** OAuth client and download its JSON to Downloads. While the app is in Testing, add your account under **Audience → Test users**.
+2. In Xcode → Settings → Accounts, add your Apple ID and create an **Apple Development** certificate under **Manage Certificates**.
+3. Run `bash scripts/setup.sh`. It saves the client, builds, signs and installs the app. Do not use `sudo`.
+
+When signing in, tick the Google Tasks permission.
+
+### Manual build
+
 ```bash
 git clone https://github.com/erboland/mac-gtasks.git
 cd mac-gtasks
