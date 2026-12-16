@@ -93,7 +93,9 @@ final class LoopbackHTTPServer: @unchecked Sendable {
     private var continuation: CheckedContinuation<String, Error>?
 
     func start() async throws -> UInt16 {
-        let listener = try NWListener(using: .tcp, on: .any)
+        let parameters = NWParameters.tcp
+        parameters.requiredInterfaceType = .loopback
+        let listener = try NWListener(using: parameters, on: .any)
         self.listener = listener
         listener.newConnectionHandler = { [weak self] connection in
             self?.handle(connection)
